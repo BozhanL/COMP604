@@ -654,3 +654,70 @@ procdump(void)
     printf("\n");
   }
 }
+
+// Bozhan Liang 23209715
+// This function print process status that is either sleeping or running
+void printprocess(void)
+{
+  // store number of running or sleeping processes
+  int count = 0;
+
+  for (struct proc *p = proc; p < &proc[NPROC]; p++)
+  {
+    // set default state to "???"
+    char *state = "???";
+    switch (p->state)
+    {
+    case SLEEPING:
+      state = "sleep";
+      break;
+    case RUNNING:
+      state = "running";
+      break;
+
+    // skip if it is not sleeping or running
+    default:
+      continue;
+    }
+
+    // set default parent id to 0
+    int ppid = 0;
+    // if can find parent
+    if (p->parent != 0)
+    {
+      ppid = p->parent->pid;
+    }
+
+    printf("%d\t%d\t%s\t%s\t%d\n", p->pid, ppid, state, p->name, p->sz);
+
+    count++;
+  }
+
+  printf("There are a total of %d processes in the system\n", count);
+}
+
+// Bozhan Liang 23209715
+// This function print process status that is running
+void printrunningprocess(void)
+{
+  for (struct proc *p = proc; p < &proc[NPROC]; p++)
+  {
+    // skip if process is not running
+    if (p->state != RUNNING)
+    {
+      continue;
+    }
+
+    // set state to "running"
+    char *state = "running";
+
+    // set default parent id to 0
+    int ppid = 0;
+    // if can find parent
+    if (p->parent != 0)
+    {
+      ppid = p->parent->pid;
+    }
+    printf("%d\t%d\t%s\t%s\t%d\n", p->pid, ppid, state, p->name, p->sz);
+  }
+}

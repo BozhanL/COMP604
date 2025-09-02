@@ -95,3 +95,17 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+// Bozhan Liang 23209715
+uint64 sys_printprocess(void)
+{
+  printprocess();
+  return 0;
+}
+
+// Bozhan Liang 23209715
+uint64 sys_printrunningprocess(void)
+{
+  printrunningprocess();
+  return 0;
+}
