@@ -76,9 +76,12 @@ usertrap(void)
   if(p->killed)
     exit(-1);
 
+  // Enable preemptive for rr and priority
+#if defined(RR) || defined(PRIORITY)
   // give up the CPU if this is a timer interrupt.
   if(which_dev == 2)
     yield();
+#endif
 
   usertrapret();
 }
@@ -164,6 +167,7 @@ clockintr()
 {
   acquire(&tickslock);
   ticks++;
+  update_timings();
   wakeup(&ticks);
   release(&tickslock);
 }

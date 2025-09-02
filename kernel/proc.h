@@ -82,6 +82,10 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+#define MAX_NICE 20
+#define MIN_NICE 0
+#define DEFAULT_NICE (MAX_NICE + MIN_NICE) / 2
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -92,6 +96,12 @@ struct proc {
   int killed;                  // If non-zero, have been killed
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
+  int nice;                    // nice value, lowest=20, highest=0
+  uint64 create_time;
+  uint64 run_time;
+  uint64 wait_time;
+  uint64 sleep_time;
+  uint64 exit_time;
 
   // wait_lock must be held when using this:
   struct proc *parent;         // Parent process

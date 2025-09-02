@@ -141,6 +141,16 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  // Set variable to default value
+  p->nice = DEFAULT_NICE;
+  acquire(&tickslock);
+  p->create_time = ticks;
+  release(&tickslock);
+  p->run_time = 0;
+  p->wait_time = 0;
+  p->sleep_time = 0;
+  p->exit_time = 0;
+
   return p;
 }
 
@@ -371,6 +381,11 @@ exit(int status)
   p->xstate = status;
   p->state = ZOMBIE;
 
+  // Update exit time
+  acquire(&tickslock);
+  p->exit_time = ticks;
+  release(&tickslock);
+
   release(&wait_lock);
 
   // Jump into the scheduler, never to return.
@@ -427,6 +442,63 @@ wait(uint64 addr)
   }
 }
 
+// Wait for a child process to exit and return its pid.
+// Return -1 if this process has no children.
+int wait2(uint64 addr, uint *rtime, uint *wtime, uint *stime)
+{
+  struct proc *np;
+  int havekids, pid;
+  struct proc *p = myproc();
+
+  acquire(&wait_lock);
+
+  for (;;)
+  {
+    // Scan through table looking for exited children.
+    havekids = 0;
+    for (np = proc; np < &proc[NPROC]; np++)
+    {
+      if (np->parent == p)
+      {
+        // make sure the child isn't still in exit() or swtch().
+        acquire(&np->lock);
+
+        havekids = 1;
+        if (np->state == ZOMBIE)
+        {
+          *rtime = np->run_time;
+          *wtime = np->wait_time;
+          *stime = np->sleep_time;
+          // Found one.
+          pid = np->pid;
+          if (addr != 0 && copyout(p->pagetable, addr, (char *)&np->xstate,
+                                   sizeof(np->xstate)) < 0)
+          {
+            release(&np->lock);
+            release(&wait_lock);
+            return -1;
+          }
+          freeproc(np);
+          release(&np->lock);
+          release(&wait_lock);
+          return pid;
+        }
+        release(&np->lock);
+      }
+    }
+
+    // No point waiting if we don't have any children.
+    if (!havekids || p->killed)
+    {
+      release(&wait_lock);
+      return -1;
+    }
+
+    // Wait for a child to exit.
+    sleep(p, &wait_lock); // DOC: wait-sleep
+  }
+}
+
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:
@@ -445,6 +517,7 @@ scheduler(void)
     // Avoid deadlock by ensuring that devices can interrupt.
     intr_on();
 
+#if defined(RR)
     for(p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if(p->state == RUNNABLE) {
@@ -461,6 +534,72 @@ scheduler(void)
       }
       release(&p->lock);
     }
+#elif defined(FCFS)
+    struct proc *firstproc = 0;
+
+    for (p = proc; p < &proc[NPROC]; p++)
+    { // Go through all PCBs
+      acquire(&p->lock);
+      if (p->state == RUNNABLE)
+      { // If process is RUNNABLE
+        if (!firstproc || p->create_time < firstproc->create_time)
+        { // Either haven't found one, or this process is earlier
+          if (firstproc)
+            release(&firstproc->lock); // Release the previously found process, if it exists
+          firstproc = p;               // This process is the earliest
+          continue;                    // Go to next one in proc
+        }
+      }
+      release(&p->lock);
+    }
+
+    if (firstproc)
+    {
+      // Make this the RUNNING process
+      firstproc->state = RUNNING;
+
+      c->proc = firstproc;
+      swtch(&c->context, &firstproc->context);
+
+      c->proc = 0;
+      release(&firstproc->lock);
+    }
+#elif defined(PRIORITY)
+    struct proc *low_nice_proc = 0;
+
+    // Scan proc to find first process that has lowest nice
+    for (p = proc; p < &proc[NPROC]; p++)
+    {
+      acquire(&p->lock);
+      if (p->state == RUNNABLE) // Only schedule runnable process
+      {
+        if (low_nice_proc == 0 || p->nice < low_nice_proc->nice) // If it is first runnable process or has lower nice value
+        {
+          if (low_nice_proc != 0) // If low_nice_proc has already store a process
+          {
+            release(&low_nice_proc->lock); // Release the lock of it
+          }
+          low_nice_proc = p;
+          continue;
+        }
+      }
+      release(&p->lock);
+    }
+
+    if (low_nice_proc != 0) // If found any runnable process
+    {
+      low_nice_proc->state = RUNNING; // Set it to running state
+
+      c->proc = low_nice_proc;
+      swtch(&c->context, &low_nice_proc->context);
+
+      c->proc = 0;
+      release(&low_nice_proc->lock);
+    }
+
+#else
+#error "Define RR, FCFS or PRIORITY"
+#endif
   }
 }
 
@@ -653,4 +792,86 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+// This function runs when ticks update
+// This function update the timing of all process
+void update_timings(void)
+{
+  struct proc *p;
+  for (p = proc; p < &proc[NPROC]; p++) // Scan through all proc
+  {
+    acquire(&p->lock);
+
+    // Update value accroding to its state.
+    if (p->state == RUNNING)
+    {
+      p->run_time += 1;
+    }
+    else if (p->state == RUNNABLE)
+    {
+      p->wait_time += 1;
+    }
+    else if (p->state == SLEEPING)
+    {
+      p->sleep_time += 1;
+    }
+
+    release(&p->lock);
+  }
+}
+
+// This funcion change the nice value for a process, and return its original nice value
+int setnice(int pid, int nice)
+{
+  // pid starts at 1, so pid <= 0 is not allowd
+  // nice value must between MAX_NICE and MIN_NICE
+  if (pid <= 0 || nice > MAX_NICE || nice < MIN_NICE)
+  {
+    return -1;
+  }
+
+  for (struct proc *p = proc; p < &proc[NPROC]; p++) // Scan through proc
+  {
+    acquire(&p->lock);
+
+    if (p->state != UNUSED && p->pid == pid) // If found process
+    {
+      int ori = p->nice; // Store original value
+      p->nice = nice; // Set it to new
+      release(&p->lock);
+      return ori; // Return original value
+    }
+
+    release(&p->lock);
+  }
+
+  // Return -1 if cannot find
+  return -1;
+}
+
+// This function returns the nice value of the pid
+int getnice(int pid)
+{
+  // pid starts at 1, so pid <= 0 is not allowd
+  if (pid <= 0)
+  {
+    return -1;
+  }
+
+  for (struct proc *p = proc; p < &proc[NPROC]; p++) // Scan through proc
+  {
+    acquire(&p->lock);
+
+    if (p->state != UNUSED && p->pid == pid) // If found the process
+    {
+      int nice = p->nice; // Store the nice value
+      release(&p->lock);
+      return nice; // Return it
+    }
+
+    release(&p->lock);
+  }
+
+  return -1;
 }

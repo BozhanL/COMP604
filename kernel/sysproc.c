@@ -39,6 +39,30 @@ sys_wait(void)
 }
 
 uint64
+sys_wait2(void)
+{
+  uint64 addr, addr1, addr2, addr3;
+  uint wtime, rtime, stime;
+  if (argaddr(0, &addr) < 0)
+    return -1;
+  if (argaddr(1, &addr1) < 0) // user virtual memory
+    return -1;
+  if (argaddr(2, &addr2) < 0)
+    return -1;
+  if (argaddr(3, &addr3) < 0)
+    return -1;
+  int ret = wait2(addr, &rtime, &wtime, &stime);
+  struct proc *p = myproc();
+  if (copyout(p->pagetable, addr1, (char *)&rtime, sizeof(int)) < 0)
+    return -1;
+  if (copyout(p->pagetable, addr2, (char *)&wtime, sizeof(int)) < 0)
+    return -1;
+  if (copyout(p->pagetable, addr3, (char *)&stime, sizeof(int)) < 0)
+    return -1;
+  return ret;
+}
+
+uint64
 sys_sbrk(void)
 {
   int addr;
@@ -94,4 +118,36 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+uint64 sys_setnice(void)
+{
+  int pid, nice;
+
+  // Get pid value
+  if (argint(0, &pid) < 0)
+  {
+    return -1;
+  }
+
+  // Get nice value
+  if (argint(1, &nice) < 0)
+  {
+    return -1;
+  }
+
+  return setnice(pid, nice);
+}
+
+uint64 sys_getnice(void)
+{
+  int pid;
+
+  // Get pid value
+  if (argint(0, &pid) < 0)
+  {
+    return -1;
+  }
+
+  return getnice(pid);
 }
