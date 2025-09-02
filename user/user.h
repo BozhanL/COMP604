@@ -23,6 +23,7 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
+int pageAccess(char *buf, unsigned int npages, unsigned int *bmp);
 
 // ulib.c
 int stat(const char*, struct stat*);
@@ -37,6 +38,8 @@ uint strlen(const char*);
 void* memset(void*, int, uint);
 void* malloc(uint);
 void free(void*);
+void *valloc(uint);
+void vfree(void *);
 int atoi(const char*);
 int memcmp(const void *, const void *, uint);
 void *memcpy(void *, const void *, uint);

@@ -95,3 +95,72 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+// Bozhan Liang 23209715
+uint64 sys_pageAccess(void)
+{
+  // Get the three function arguments from the pageAccess() system call
+  uint64 usrpage_ptr; // First argument - pointer to user space address
+  uint npages;        // Second argument - the number of pages to examine
+  uint64 useraddr;    // Third argument - pointer to the bitmap
+
+  // NULL pointer is not allowed
+  if (argaddr(0, &usrpage_ptr) < 0 || usrpage_ptr == 0)
+  {
+    // ptableprint(myproc()->pagetable);
+    return -1;
+  }
+
+  // npages should be greater than 0 and smaller or equal to 64
+  if (argint(1, (int *)&npages) < 0 || npages > 64 || npages <= 0)
+  {
+    return -1;
+  }
+
+  // NULL pointer is not allowed
+  if (argaddr(2, &useraddr) < 0 || useraddr == 0)
+  {
+    return -1;
+  }
+
+  struct proc *p = myproc();
+  if (p == 0)
+  {
+    return -1;
+  }
+
+  uint bitmap = 0;
+  usrpage_ptr = PGROUNDDOWN(usrpage_ptr);
+  for (uint64 vitral_address = usrpage_ptr; vitral_address < usrpage_ptr + npages * PGSIZE; vitral_address += PGSIZE)
+  {
+    pte_t *pte;
+    {
+      pagetable_t pt = p->pagetable;
+      // find level 0 pagetable entry
+      for (int level = 2; level >= 0; level--)
+      {
+        pte = &pt[PX(level, vitral_address)];
+        // if pagetable entry is not valid, skip
+        if (!(*pte & PTE_V))
+        {
+          goto next;
+        }
+        pt = (pagetable_t)PTE2PA(*pte);
+      }
+    }
+
+    // if it has been accessed before
+    if (*pte & PTE_A)
+    {
+      // set the bitmap
+      bitmap |= 1L << ((vitral_address - usrpage_ptr) / PGSIZE);
+      // *pte &= ~PTE_A; // reset access bit
+    }
+
+  next:
+    continue;
+  }
+
+  // Return the bitmap pointer to the user program
+  return copyout(p->pagetable, useraddr, (char *)&bitmap, sizeof(bitmap));
+}

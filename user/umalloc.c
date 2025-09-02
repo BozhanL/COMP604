@@ -2,6 +2,7 @@
 #include "kernel/stat.h"
 #include "user/user.h"
 #include "kernel/param.h"
+#include "kernel/riscv.h"
 
 // Memory allocator by Kernighan and Ritchie,
 // The C programming Language, 2nd ed.  Section 8.7.
@@ -87,4 +88,46 @@ malloc(uint nbytes)
       if((p = morecore(nunits)) == 0)
         return 0;
   }
+}
+
+// Bozhan Liang 23209715
+// This function is similar to normal malloc,
+// except that it is guaranteed to return a page align pointer if success.
+// vfree must be call instead of normal free
+void *
+valloc(uint nbytes)
+{
+  typedef uint64 uintptr_t;
+  // round up the size to full pages,
+  // add extra space for alignment and size of pointer to store original pointer
+  void *old = malloc(PGROUNDUP(nbytes) + PGSIZE + sizeof(void *));
+  if (old == 0)
+  {
+    return 0;
+  }
+
+  // round up to next full page
+  void *new_pointer = (void *)PGROUNDUP((uintptr_t)old);
+  // if space is not enought for a pointer, use the page next it
+  if ((uintptr_t)new_pointer - (uintptr_t)old < sizeof(void *))
+  {
+    new_pointer = (void *)((uintptr_t)new_pointer + PGSIZE);
+  }
+
+  // store the original pointer to the space before the page
+  *((void **)new_pointer - 1) = old;
+  return new_pointer;
+}
+
+// Bozhan Liang 23209715
+// only call this function if the pointer is returns from valloc
+void vfree(void *ap)
+{
+  if (ap == 0)
+  {
+    return;
+  }
+  // get the original address
+  void *p = *((void **)ap - 1);
+  free(p);
 }
