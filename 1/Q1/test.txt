@@ -1,0 +1,9 @@
+grep "special" "$1" >>"$2/special.txt"
+grep "special"
+
+
+aaa
+
+special
+speciaI
+speclal
