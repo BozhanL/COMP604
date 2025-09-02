@@ -180,3 +180,27 @@ filewrite(struct file *f, uint64 addr, int n)
   return ret;
 }
 
+// lseek implementation
+// struct file *f: pointer to file to seek
+// uint64 offset: offset from start of the file
+int lseek(struct file *f, uint64 offset)
+{
+  if (f->type != FD_INODE) // Only inode type allowd seek
+  {
+    return -1;
+  }
+
+  // Lock the inode
+  ilock(f->ip);
+  // If offset is greater than size of file, set it to the size of file
+  if (offset > f->ip->size)
+  {
+    offset = f->ip->size;
+  }
+
+  // Update the offset
+  f->off = offset;
+  iunlock(f->ip);
+
+  return offset;
+}

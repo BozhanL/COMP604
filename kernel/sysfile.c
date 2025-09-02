@@ -484,3 +484,23 @@ sys_pipe(void)
   }
   return 0;
 }
+
+uint64 sys_lseek(void)
+{
+  int offset;
+  struct file *f;
+
+  // Get file struct
+  if (argfd(0, 0, &f) < 0)
+  {
+    return -1;
+  }
+
+  // Get offset required
+  if (argint(1, &offset) < 0 || offset < 0)
+  {
+    return -1;
+  }
+
+  return lseek(f, offset);
+}
